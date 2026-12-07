@@ -10,6 +10,7 @@ import ReportIncidentSheet from '../components/ReportIncidentSheet';
 import RouteWeatherPanel from '../components/RouteWeatherPanel';
 import { useLocation } from '../hooks/useLocation';
 import { useDrivingSession } from '../hooks/useDrivingSession';
+import { SPEED_LIMIT_KMH, useSpeedWarning } from '../hooks/useSpeedWarning';
 import { useRouteWeather } from '../hooks/useRouteWeather';
 import { useWeatherHazard } from '../hooks/useWeatherHazard';
 import { buildTrafficSegments, fetchRouteOptions, RouteOption } from '../lib/directions';
@@ -49,7 +50,8 @@ type ActiveAlert =
   // the slow stretch is still worth flagging, but the delay isn't knowable.
   | { kind: 'traffic'; delayMinutes: number | null }
   | { kind: 'weather'; hazard: WeatherHazard }
-  | { kind: 'fatigue' };
+  | { kind: 'fatigue'; drivingMinutes: number }
+  | { kind: 'speed'; currentKmh: number };
 
 export default function NavigationScreen({ navigation }: Props) {
   const { params } = useRoute<ScreenRouteProp>();
@@ -64,6 +66,7 @@ export default function NavigationScreen({ navigation }: Props) {
   const [weatherOpen, setWeatherOpen] = useState(false);
 
   const driving = useDrivingSession(speed);
+  const speeding = useSpeedWarning(speed);
   const weather = useWeatherHazard(location);
   const routeWeather = useRouteWeather(route, weatherOpen, stepIndex);
 
@@ -126,7 +129,10 @@ export default function NavigationScreen({ navigation }: Props) {
     return upcoming.some((segment) => segment.level === 'high');
   }, [segments, stepIndex]);
 
-  const activeAlert: ActiveAlert | null = rerouteSuggestion
+  // Safety warnings take priority over every other alert.
+  const activeAlert: ActiveAlert | null = speeding.overLimit
+    ? { kind: 'speed', currentKmh: speeding.currentKmh }
+    : rerouteSuggestion
     ? { kind: 'reroute', suggestion: rerouteSuggestion }
     : upcomingHighTraffic && !trafficDismissed
       ? {
@@ -138,7 +144,7 @@ export default function NavigationScreen({ navigation }: Props) {
       : weather.hazard
         ? { kind: 'weather', hazard: weather.hazard }
         : driving.needsBreak
-          ? { kind: 'fatigue' }
+          ? { kind: 'fatigue', drivingMinutes: driving.drivingMinutes }
           : null;
 
   const remainingDistanceMeters = route.steps.slice(stepIndex).reduce((sum, step) => sum + step.distanceMeters, 0);
@@ -200,6 +206,7 @@ export default function NavigationScreen({ navigation }: Props) {
               onKeepReroute={() => setRerouteSuggestion(null)}
               onAcknowledgeWeather={weather.acknowledge}
               onAcknowledgeFatigue={driving.acknowledge}
+              onAcknowledgeSpeed={speeding.acknowledge}
             />
           </View>
         )}
@@ -259,6 +266,14 @@ export default function NavigationScreen({ navigation }: Props) {
   );
 }
 
+// 60 -> "1 hour", 75 -> "1 hour 15 min", 120 -> "2 hours"
+function formatDrivingTime(totalMinutes: number): string {
+  const hours = Math.max(1, Math.floor(totalMinutes / 60));
+  const minutes = totalMinutes >= 60 ? totalMinutes % 60 : 0;
+  const hourText = `${hours} hour${hours === 1 ? '' : 's'}`;
+  return minutes > 0 ? `${hourText} ${minutes} min` : hourText;
+}
+
 function RenderAlert({
   alert,
   onCloseTraffic,
@@ -267,6 +282,7 @@ function RenderAlert({
   onKeepReroute,
   onAcknowledgeWeather,
   onAcknowledgeFatigue,
+  onAcknowledgeSpeed,
 }: {
   alert: ActiveAlert;
   onCloseTraffic: () => void;
@@ -275,7 +291,21 @@ function RenderAlert({
   onKeepReroute: () => void;
   onAcknowledgeWeather: () => void;
   onAcknowledgeFatigue: () => void;
+  onAcknowledgeSpeed: () => void;
 }) {
+  if (alert.kind === 'speed') {
+    return (
+      <AlertCard
+        icon="🚨"
+        iconColor={colors.dangerStrong}
+        title="Slow Down!"
+        message={`You're driving at ${alert.currentKmh} km/h — the limit is ${SPEED_LIMIT_KMH} km/h.`}
+        onClose={onAcknowledgeSpeed}
+        primaryAction={{ label: 'Got it', onPress: onAcknowledgeSpeed, color: colors.dangerStrong }}
+      />
+    );
+  }
+
   if (alert.kind === 'reroute') {
     const savingsMinutes = Math.max(1, Math.round(alert.suggestion.savingsSeconds / 60));
     const accept: AlertAction = { label: 'Accept', onPress: onAcceptReroute, color: colors.primary };
@@ -328,7 +358,7 @@ function RenderAlert({
       icon="☕"
       iconColor={colors.danger}
       title="Time for a Break"
-      message="You've been driving for a while. Take a 10-minute rest."
+      message={`You have been driving for ${formatDrivingTime(alert.drivingMinutes)}. Take a 10-minute rest.`}
       onClose={onAcknowledgeFatigue}
       primaryAction={{ label: 'Find Rest Stop', onPress: onAcknowledgeFatigue, color: colors.danger }}
     />
