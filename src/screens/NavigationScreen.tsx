@@ -358,7 +358,7 @@ function RenderAlert({
       icon="☕"
       iconColor={colors.danger}
       title="Time for a Break"
-      message={`You have been driving for ${formatDrivingTime(alert.drivingMinutes)}. Take a 10-minute rest.`}
+      message="You have been driving for 1 hour. Take a 10-minute rest."
       onClose={onAcknowledgeFatigue}
       primaryAction={{ label: 'Find Rest Stop', onPress: onAcknowledgeFatigue, color: colors.danger }}
     />
