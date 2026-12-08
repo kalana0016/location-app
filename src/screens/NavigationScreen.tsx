@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp, useRoute } from '@react-navigation/native';
@@ -14,7 +14,7 @@ import { SPEED_LIMIT_KMH, useSpeedWarning } from '../hooks/useSpeedWarning';
 import { useRouteWeather } from '../hooks/useRouteWeather';
 import { useWeatherHazard } from '../hooks/useWeatherHazard';
 import { buildTrafficSegments, fetchRouteOptions, RouteOption } from '../lib/directions';
-import { haversineMeters } from '../lib/geo';
+import { haversineMeters, routeOverlap } from '../lib/geo';
 import { hazardIcon, hazardMessage, hazardTitle, weatherCodeIcon, WeatherHazard } from '../lib/weather';
 import {
   claimRouteAssignment,
@@ -38,17 +38,23 @@ const STEP_ARRIVAL_RADIUS_M = 35;
 const REROUTE_CHECK_MS = 3 * 60 * 1000;
 const REROUTE_MIN_SAVINGS_S = 4 * 60;
 const INCIDENT_POLL_MS = 5 * 60 * 1000;
+// ponytail: fixed cut-off. An option sharing this much of its length with the
+// current route counts as the same road. Lower it if real alternatives get hidden.
+const SAME_ROAD_OVERLAP = 0.85;
 
 interface RerouteSuggestion {
   route: RouteOption;
+  /** Negative when the other route is slower — a manual search still offers it. */
   savingsSeconds: number;
 }
+
+type AlternativeSearch = 'idle' | 'searching' | 'none' | 'failed';
 
 type ActiveAlert =
   | { kind: 'reroute'; suggestion: RerouteSuggestion }
   // delayMinutes is null when the routing provider has no live traffic feed —
   // the slow stretch is still worth flagging, but the delay isn't knowable.
-  | { kind: 'traffic'; delayMinutes: number | null }
+  | { kind: 'traffic'; delayMinutes: number | null; search: AlternativeSearch }
   | { kind: 'weather'; hazard: WeatherHazard }
   | { kind: 'fatigue'; drivingMinutes: number }
   | { kind: 'speed'; currentKmh: number };
@@ -61,6 +67,7 @@ export default function NavigationScreen({ navigation }: Props) {
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [rerouteSuggestion, setRerouteSuggestion] = useState<RerouteSuggestion | null>(null);
   const [trafficDismissed, setTrafficDismissed] = useState(false);
+  const [alternativeSearch, setAlternativeSearch] = useState<AlternativeSearch>('idle');
   const [reportOpen, setReportOpen] = useState(false);
   const [submittingReport, setSubmittingReport] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
@@ -72,6 +79,33 @@ export default function NavigationScreen({ navigation }: Props) {
 
   const segments = useMemo(() => buildTrafficSegments(route), [route]);
   const currentStep = route.steps[stepIndex] ?? route.steps[route.steps.length - 1];
+
+  // What is left of the current step (straight line to its end, capped at the
+  // step's own length) plus every later step.
+  const currentStepEnd = currentStep?.coordinates[currentStep.coordinates.length - 1];
+  const currentStepLeftMeters = !currentStep
+    ? 0
+    : location && currentStepEnd
+      ? Math.min(haversineMeters(location, currentStepEnd), currentStep.distanceMeters)
+      : currentStep.distanceMeters;
+  const remainingDistanceMeters =
+    currentStepLeftMeters + route.steps.slice(stepIndex + 1).reduce((sum, step) => sum + step.distanceMeters, 0);
+  const remainingFraction = remainingDistanceMeters / Math.max(route.distanceMeters, 1);
+  const remainingSeconds = route.durationInTrafficSeconds * remainingFraction;
+
+  // Newest values for the reroute timer and the manual search. Reading them
+  // from a ref keeps the timer from restarting on every GPS fix.
+  const latest = useRef({ location, route, remainingSeconds });
+  latest.current = { location, route, remainingSeconds };
+
+  // Options from where the driver is now that take a different road than the
+  // active route, fastest first.
+  const fetchOtherRoutes = useCallback(async (): Promise<RouteOption[]> => {
+    const { location: from, route: current } = latest.current;
+    if (!from) throw new Error('No GPS fix yet.');
+    const options = await fetchRouteOptions(from, params.destination, params.mode);
+    return options.filter((option) => routeOverlap(option.coordinates, current.coordinates) < SAME_ROAD_OVERLAP);
+  }, [params.destination, params.mode]);
 
   // Fairness-aware routing: register this trip's route while navigating,
   // and release it as soon as the trip ends or the screen unmounts.
@@ -93,28 +127,22 @@ export default function NavigationScreen({ navigation }: Props) {
   }, [location, currentStep, stepIndex, route.steps.length]);
 
   // Periodically re-fetch the route to detect a materially faster alternative.
+  // Compares against the time left on the current route, not the whole trip.
   useEffect(() => {
     const interval = setInterval(async () => {
-      if (!location) return;
       try {
-        const options = await fetchRouteOptions(location, params.destination, params.mode);
-        const faster = options.find(
-          (option) =>
-            option.routeKey !== route.routeKey &&
-            route.durationInTrafficSeconds - option.durationInTrafficSeconds >= REROUTE_MIN_SAVINGS_S,
-        );
-        if (faster) {
-          setRerouteSuggestion({
-            route: faster,
-            savingsSeconds: route.durationInTrafficSeconds - faster.durationInTrafficSeconds,
-          });
+        const [fastest] = await fetchOtherRoutes();
+        if (!fastest) return;
+        const savingsSeconds = latest.current.remainingSeconds - fastest.durationInTrafficSeconds;
+        if (savingsSeconds >= REROUTE_MIN_SAVINGS_S) {
+          setRerouteSuggestion({ route: fastest, savingsSeconds });
         }
       } catch {
         // Network hiccup — try again next interval.
       }
     }, REROUTE_CHECK_MS);
     return () => clearInterval(interval);
-  }, [location, params.destination, params.mode, route]);
+  }, [fetchOtherRoutes]);
 
   // Crowdsourced incident reports feed back into the map/alerts (requirement #10).
   useEffect(() => {
@@ -129,6 +157,13 @@ export default function NavigationScreen({ navigation }: Props) {
     return upcoming.some((segment) => segment.level === 'high');
   }, [segments, stepIndex]);
 
+  // A dismissal only covers the slow stretch it was made on: entering or
+  // leaving one re-arms the alert, so the next stretch is flagged again.
+  useEffect(() => {
+    setTrafficDismissed(false);
+    setAlternativeSearch('idle');
+  }, [upcomingHighTraffic]);
+
   // Safety warnings take priority over every other alert.
   const activeAlert: ActiveAlert | null = speeding.overLimit
     ? { kind: 'speed', currentKmh: speeding.currentKmh }
@@ -140,6 +175,7 @@ export default function NavigationScreen({ navigation }: Props) {
           delayMinutes: route.hasLiveTraffic
             ? Math.round((route.durationInTrafficSeconds - route.durationSeconds) / 60)
             : null,
+          search: alternativeSearch,
         }
       : weather.hazard
         ? { kind: 'weather', hazard: weather.hazard }
@@ -147,9 +183,6 @@ export default function NavigationScreen({ navigation }: Props) {
           ? { kind: 'fatigue', drivingMinutes: driving.drivingMinutes }
           : null;
 
-  const remainingDistanceMeters = route.steps.slice(stepIndex).reduce((sum, step) => sum + step.distanceMeters, 0);
-  const remainingFraction = remainingDistanceMeters / Math.max(route.distanceMeters, 1);
-  const remainingSeconds = route.durationInTrafficSeconds * remainingFraction;
   const eta = useMemo(() => {
     const arrival = new Date(Date.now() + remainingSeconds * 1000);
     return arrival.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -164,6 +197,28 @@ export default function NavigationScreen({ navigation }: Props) {
     setRoute(rerouteSuggestion.route);
     setStepIndex(0);
     setRerouteSuggestion(null);
+  };
+
+  // "Find Alternative": look for a different road from here and offer it,
+  // even if it is not faster — the driver asked to get off this one.
+  const handleFindAlternative = async () => {
+    if (alternativeSearch === 'searching') return;
+    setAlternativeSearch('searching');
+    try {
+      const [fastest] = await fetchOtherRoutes();
+      if (!fastest) {
+        setAlternativeSearch('none');
+        return;
+      }
+      setRerouteSuggestion({
+        route: fastest,
+        savingsSeconds: latest.current.remainingSeconds - fastest.durationInTrafficSeconds,
+      });
+      setAlternativeSearch('idle');
+      setTrafficDismissed(true);
+    } catch {
+      setAlternativeSearch('failed');
+    }
   };
 
   const handleReport = async (type: IncidentType) => {
@@ -186,6 +241,8 @@ export default function NavigationScreen({ navigation }: Props) {
         heading={heading}
         destCoords={params.destination}
         activeRoute={route}
+        alternativeRoutes={rerouteSuggestion ? [rerouteSuggestion.route] : undefined}
+        onSelectAlternative={handleAcceptReroute}
         incidents={incidents}
         followUser
       />
@@ -201,7 +258,7 @@ export default function NavigationScreen({ navigation }: Props) {
             <RenderAlert
               alert={activeAlert}
               onCloseTraffic={() => setTrafficDismissed(true)}
-              onFindAlternative={() => setTrafficDismissed(true)}
+              onFindAlternative={handleFindAlternative}
               onAcceptReroute={handleAcceptReroute}
               onKeepReroute={() => setRerouteSuggestion(null)}
               onAcknowledgeWeather={weather.acknowledge}
@@ -307,15 +364,23 @@ function RenderAlert({
   }
 
   if (alert.kind === 'reroute') {
-    const savingsMinutes = Math.max(1, Math.round(alert.suggestion.savingsSeconds / 60));
+    // A manual search can offer a route that is no faster, so say which it is.
+    const minutes = Math.round(alert.suggestion.savingsSeconds / 60);
+    const plural = Math.abs(minutes) === 1 ? '' : 's';
+    const timeText =
+      minutes >= 1
+        ? `Save ${minutes} minute${plural}`
+        : minutes <= -1
+          ? `${-minutes} minute${plural} longer`
+          : 'About the same time';
     const accept: AlertAction = { label: 'Accept', onPress: onAcceptReroute, color: colors.primary };
     const keep: AlertAction = { label: 'Keep', onPress: onKeepReroute, color: colors.neutralAction };
     return (
       <AlertCard
         icon="🔄"
         iconColor={colors.primary}
-        title="Rerouting to a faster path..."
-        message={`Save ${savingsMinutes} minute${savingsMinutes === 1 ? '' : 's'} via ${alert.suggestion.route.summary}`}
+        title={minutes >= 1 ? 'Rerouting to a faster path...' : 'Other route found'}
+        message={`${timeText} via ${alert.suggestion.route.summary}`}
         onClose={onKeepReroute}
         primaryAction={accept}
         secondaryAction={keep}
@@ -324,18 +389,33 @@ function RenderAlert({
   }
 
   if (alert.kind === 'traffic') {
+    const trafficMessage =
+      alert.delayMinutes === null
+        ? 'Slow-moving roads ahead on your current route'
+        : `Expect ${Math.max(alert.delayMinutes, 1)} min delay on current route`;
+    const message =
+      alert.search === 'none'
+        ? 'No other route found. Stay on your current route.'
+        : alert.search === 'failed'
+          ? 'Could not check for other routes. Try again.'
+          : trafficMessage;
+    const action: AlertAction =
+      alert.search === 'none'
+        ? { label: 'OK', onPress: onCloseTraffic, color: colors.neutralAction }
+        : {
+            label:
+              alert.search === 'searching' ? 'Searching…' : alert.search === 'failed' ? 'Try Again' : 'Find Alternative',
+            onPress: onFindAlternative,
+            color: colors.danger,
+          };
     return (
       <AlertCard
         icon="⚠️"
         iconColor={colors.danger}
         title="Heavy Traffic Ahead"
-        message={
-          alert.delayMinutes === null
-            ? 'Slow-moving roads ahead on your current route'
-            : `Expect ${Math.max(alert.delayMinutes, 1)} min delay on current route`
-        }
+        message={message}
         onClose={onCloseTraffic}
-        primaryAction={{ label: 'Find Alternative', onPress: onFindAlternative, color: colors.danger }}
+        primaryAction={action}
       />
     );
   }
