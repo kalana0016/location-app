@@ -1,0 +1,16 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [79.8612, 6.9271] },
+      "properties": {
+        "osm_id": 1001,
+        "osm_type": "N",
+        "name": "Colombo",
+        "street": "Main Street",
+        "city": "Colombo",
+        "state": "Western Province",
+        "country": "Sri Lanka"
+      }
+    }
+  ]
+}

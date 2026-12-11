@@ -1,0 +1,44 @@
+{
+  "metric": "V8 function coverage for TypeScript modules loaded by automated tests",
+  "covered_functions": 55,
+  "total_functions": 99,
+  "percent": 55.6,
+  "modules": [
+    {
+      "module": "src/lib/directions.ts",
+      "covered": 21,
+      "total": 36,
+      "percent": 58.3
+    },
+    {
+      "module": "src/lib/geo.ts",
+      "covered": 5,
+      "total": 5,
+      "percent": 100.0
+    },
+    {
+      "module": "src/lib/places.ts",
+      "covered": 14,
+      "total": 18,
+      "percent": 77.8
+    },
+    {
+      "module": "src/lib/supabase.ts",
+      "covered": 9,
+      "total": 24,
+      "percent": 37.5
+    },
+    {
+      "module": "src/lib/weather.ts",
+      "covered": 4,
+      "total": 14,
+      "percent": 28.6
+    },
+    {
+      "module": "src/theme/colors.ts",
+      "covered": 2,
+      "total": 2,
+      "percent": 100.0
+    }
+  ]
+}

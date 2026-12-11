@@ -38,9 +38,9 @@ const STEP_ARRIVAL_RADIUS_M = 35;
 const REROUTE_CHECK_MS = 3 * 60 * 1000;
 const REROUTE_MIN_SAVINGS_S = 4 * 60;
 const INCIDENT_POLL_MS = 5 * 60 * 1000;
-// ponytail: fixed cut-off. An option sharing this much of its length with the
-// current route counts as the same road. Lower it if real alternatives get hidden.
-const SAME_ROAD_OVERLAP = 0.85;
+// An option sharing this much of its length with the current route counts as
+// the same road; 0.95 filters out exact duplicates while keeping short bypasses.
+const SAME_ROAD_OVERLAP = 0.95;
 
 interface RerouteSuggestion {
   route: RouteOption;
@@ -126,14 +126,23 @@ export default function NavigationScreen({ navigation }: Props) {
     }
   }, [location, currentStep, stepIndex, route.steps.length]);
 
-  // Periodically re-fetch the route to detect a materially faster alternative.
-  // Compares against the time left on the current route, not the whole trip.
+  // Periodically re-fetch routes to detect live traffic delays and faster alternatives.
+  // Compares the alternative's live ETA against the refreshed live ETA of the current road.
   useEffect(() => {
     const interval = setInterval(async () => {
+      const { location: from, route: current, remainingSeconds: fallbackRemaining } = latest.current;
+      if (!from) return;
       try {
-        const [fastest] = await fetchOtherRoutes();
+        const options = await fetchRouteOptions(from, params.destination, params.mode);
+        const currentLive = options.find(
+          (option) => routeOverlap(option.coordinates, current.coordinates) >= SAME_ROAD_OVERLAP,
+        );
+        const [fastest] = options.filter(
+          (option) => routeOverlap(option.coordinates, current.coordinates) < SAME_ROAD_OVERLAP,
+        );
         if (!fastest) return;
-        const savingsSeconds = latest.current.remainingSeconds - fastest.durationInTrafficSeconds;
+        const currentRemaining = currentLive ? currentLive.durationInTrafficSeconds : fallbackRemaining;
+        const savingsSeconds = currentRemaining - fastest.durationInTrafficSeconds;
         if (savingsSeconds >= REROUTE_MIN_SAVINGS_S) {
           setRerouteSuggestion({ route: fastest, savingsSeconds });
         }
@@ -142,7 +151,7 @@ export default function NavigationScreen({ navigation }: Props) {
       }
     }, REROUTE_CHECK_MS);
     return () => clearInterval(interval);
-  }, [fetchOtherRoutes]);
+  }, [params.destination, params.mode]);
 
   // Crowdsourced incident reports feed back into the map/alerts (requirement #10).
   useEffect(() => {

@@ -1,0 +1,142 @@
+{
+  "IT-001": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-002": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-003": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-004": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-005": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-006": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-007": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-008": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-009": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-010": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-011": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-012": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-013": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-014": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "IT-015": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-010": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-011": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-012": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-013": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-014": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-015": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-016": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-017": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-018": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-019": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-020": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-021": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-022": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-023": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-024": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-025": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-026": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-027": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-028": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  },
+  "UT-029": {
+    "status": "Pass",
+    "actual": "Automated assertions passed."
+  }
+}

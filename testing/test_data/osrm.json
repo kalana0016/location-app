@@ -1,0 +1,28 @@
+{
+  "code": "Ok",
+  "routes": [
+    {
+      "geometry": "???_ibE_ibE_ibE",
+      "distance": 1500,
+      "duration": 120,
+      "legs": [
+        {
+          "summary": "Main Street",
+          "steps": [
+            {
+              "geometry": "???_ibE_ibE_ibE",
+              "distance": 1500,
+              "duration": 120,
+              "name": "Main Street",
+              "maneuver": {
+                "type": "depart",
+                "modifier": "straight",
+                "bearing_after": 0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
